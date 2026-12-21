@@ -30,6 +30,20 @@ const app = express()
 app.use(cors({ origin: origins, credentials: true }))
 app.use(express.json({ limit: '2mb' }))
 
+app.get(['/', '/api'], (req, res) => {
+  res.json({ ok: true, service: 'billing-admin', storage: storageMode() })
+})
+
+app.use(async (req, res, next) => {
+  try {
+    await whenReady()
+    next()
+  } catch (err) {
+    console.error('Startup failed:', err)
+    res.status(503).json({ ok: false, error: `Database not reachable: ${err.message}` })
+  }
+})
+
 function ok(res, data, status = 200) {
   return res.status(status).json({ ok: true, data })
 }
@@ -602,23 +616,39 @@ app.use((err, req, res, next) => {
   return fail(res, err.message || 'Server error', err.status || 500)
 })
 
-await seedStore()
+async function startup() {
+  if (process.env.VERCEL && storageMode() !== 'mongodb') {
+    throw new Error('MONGODB_URI is not set. Add it in Vercel → Settings → Environment Variables and redeploy.')
+  }
+  await seedStore()
+  if (canWriteEnv && process.env.LOCAL_BILLING_ENV) {
+    const localBillingEnv = resolveEnvFile(process.env.LOCAL_BILLING_ENV)
+    await updateStore(async (data) => {
+      const demo = data.clients.find((client) => client.clientId === 'local-demo')
+      if (!demo) return
+      demo.envPath = localBillingEnv
+      const key = await readEnvValue(localBillingEnv, 'LICENSE_KEY')
+      if (key) {
+        demo.licenseKeyHash = hashKey(key)
+        demo.licenseKeyLast4 = key.slice(-4)
+      }
+    })
+  }
+}
 
-if (canWriteEnv && process.env.LOCAL_BILLING_ENV) {
-  const localBillingEnv = resolveEnvFile(process.env.LOCAL_BILLING_ENV)
-  await updateStore(async (data) => {
-    const demo = data.clients.find((client) => client.clientId === 'local-demo')
-    if (!demo) return
-    demo.envPath = localBillingEnv
-    const key = await readEnvValue(localBillingEnv, 'LICENSE_KEY')
-    if (key) {
-      demo.licenseKeyHash = hashKey(key)
-      demo.licenseKeyLast4 = key.slice(-4)
-    }
-  })
+let ready = null
+function whenReady() {
+  if (!ready) {
+    ready = startup().catch((err) => {
+      ready = null
+      throw err
+    })
+  }
+  return ready
 }
 
 if (!process.env.VERCEL) {
+  await whenReady()
   app.listen(PORT, () => {
     console.log(`Billing admin API running on http://localhost:${PORT} (storage: ${storageMode()})`)
     console.log(`Local demo license key: ${DEV_LICENSE_KEY}`)
