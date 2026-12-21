@@ -317,7 +317,10 @@ app.patch('/api/clients/:id', requireAdmin, async (req, res) => {
   const updated = await updateStore((data) => {
     const client = data.clients.find((item) => item.id === req.params.id)
     if (!client) return null
-    if (req.body?.name !== undefined) client.name = String(req.body.name).trim() || client.name
+    if (req.body?.name !== undefined) {
+      client.name = String(req.body.name).trim() || client.name
+      client.autoName = false
+    }
     if (req.body?.contactName !== undefined) client.contactName = String(req.body.contactName).trim()
     if (req.body?.phone !== undefined) client.phone = String(req.body.phone).trim()
     if (req.body?.email !== undefined) client.email = String(req.body.email).trim()
@@ -431,11 +434,67 @@ app.post('/api/tickets/:id/replies', requireAdmin, async (req, res) => {
   return ok(res, { ticket: updated })
 })
 
+// New shop deployments add themselves. The shop generates its own install id and
+// license key, so retries and parallel serverless instances always agree on one client.
+app.post('/api/ingest/register', async (req, res) => {
+  const token = process.env.REGISTRATION_TOKEN
+  if (!token) return fail(res, 'Self-registration is turned off on the admin server', 403)
+  if (String(req.headers['x-registration-token'] || '') !== token) return fail(res, 'Invalid registration token', 401)
+
+  const installId = String(req.body?.installId || '').trim()
+  const licenseKey = String(req.body?.licenseKey || '').trim()
+  if (!/^[a-z0-9-]{12,80}$/i.test(installId) || licenseKey.length < 24) return fail(res, 'Invalid registration')
+  const name = String(req.body?.name || '').trim().slice(0, 120) || 'New shop'
+
+  const result = await updateStore((data) => {
+    const existing = data.clients.find((client) => client.installId === installId)
+    if (existing) {
+      return existing.licenseKeyHash === hashKey(licenseKey) ? { client: existing } : { conflict: true }
+    }
+    const base = slugify(name) || 'shop'
+    let clientId = base
+    for (let n = 2; data.clients.some((client) => client.clientId === clientId); n += 1) clientId = `${base}-${n}`
+    const now = new Date().toISOString()
+    const client = {
+      id: newId('cli'),
+      clientId,
+      installId,
+      autoName: true,
+      name,
+      contactName: '',
+      phone: '',
+      email: '',
+      notes: String(req.body?.siteUrl || '').trim().slice(0, 200),
+      envPath: '',
+      licenseKeyHash: hashKey(licenseKey),
+      licenseKeyLast4: licenseKey.slice(-4),
+      status: 'active',
+      lockMessage: 'This billing app is paused. Please contact support.',
+      pages: defaultPages(),
+      passwordReset: null,
+      lastSeenAt: now,
+      storeName: '',
+      version: '',
+      createdAt: now,
+      updatedAt: now,
+    }
+    data.clients.push(client)
+    return { client, created: true }
+  })
+
+  if (result.conflict) return fail(res, 'This install is already registered with a different key', 409)
+  return ok(res, { clientId: result.client.clientId, clientName: result.client.name }, result.created ? 201 : 200)
+})
+
 app.post('/api/ingest/heartbeat', requireLicense, async (req, res) => {
   const updated = await updateStore((data) => {
     const client = data.clients.find((item) => item.id === req.client.id)
     client.lastSeenAt = new Date().toISOString()
     if (req.body?.storeName) client.storeName = String(req.body.storeName).slice(0, 120)
+    if (client.autoName && client.storeName) {
+      client.name = client.storeName
+      client.autoName = false
+    }
     if (req.body?.version) client.version = String(req.body.version).slice(0, 40)
     client.updatedAt = client.lastSeenAt
     return policyFor(client)
