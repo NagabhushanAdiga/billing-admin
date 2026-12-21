@@ -571,7 +571,8 @@ function ClientsPage() {
   const [selectedId, setSelectedId] = useState(null)
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({ name: '', phone: '', email: '', envPath: '' })
-  const [savedTo, setSavedTo] = useState('')
+  const [savedTo, setSavedTo] = useState(null)
+  const [copied, setCopied] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [resetForm, setResetForm] = useState({ username: 'naga', password: '', confirm: '' })
   const [error, setError] = useState('')
@@ -598,12 +599,8 @@ function ClientsPage() {
     event.preventDefault()
     setError('')
     try {
-      if (!form.envPath.trim()) {
-        setError('Enter the client billing-software folder')
-        return
-      }
       const data = await api('/api/clients', { method: 'POST', body: form })
-      setSavedTo(data.envFile || '')
+      setSavedTo(data)
       setCreating(false)
       setForm({ name: '', phone: '', email: '', envPath: '' })
       await load()
@@ -623,8 +620,8 @@ function ClientsPage() {
 
   const rotateKey = async () => {
     const data = await api(`/api/clients/${selected.id}/rotate-key`, { method: 'POST', body: {} })
-    setSavedTo(data.envFile || '')
-    setNotice('License written to the shop backend')
+    setSavedTo(data)
+    setNotice(data.envFile ? 'License written to the shop backend' : 'New key created')
     await load()
     setSelectedId(data.client.id)
   }
@@ -663,17 +660,44 @@ function ClientsPage() {
           <h1 className="text-2xl font-extrabold tracking-tight">Clients</h1>
           <p className="text-sm text-slate-500 mt-1">{clients.length} shop{clients.length === 1 ? '' : 's'} · {onlineCount} online</p>
         </div>
-        <button type="button" onClick={() => { setCreating(true); setSavedTo(''); setForm({ name: '', phone: '', email: '', envPath: '' }); setError('') }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white font-bold px-4 py-2.5 shadow-sm shadow-indigo-600/20">
+        <button type="button" onClick={() => { setCreating(true); setSavedTo(null); setForm({ name: '', phone: '', email: '', envPath: '' }); setError('') }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white font-bold px-4 py-2.5 shadow-sm shadow-indigo-600/20">
           <HiOutlinePlus className="w-5 h-5" />
           Add client
         </button>
       </header>
       {error && !creating && <p className="text-sm text-red-600">{error}</p>}
-      {savedTo && (
+      {savedTo?.envFile && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950">
-          License saved in the shop backend: <span className="font-mono">{savedTo}</span>
+          License saved in the shop backend: <span className="font-mono">{savedTo.envFile}</span>
         </div>
       )}
+      {savedTo?.shopEnv && (() => {
+        const envText = Object.entries(savedTo.shopEnv).map(([key, value]) => `${key}=${value}`).join('\n')
+        return (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <p>
+                <b>Copy this into the shop's <span className="font-mono">billing-software/backend/.env</span>.</b> The key is shown only once.
+              </p>
+              <button type="button" onClick={() => setSavedTo(null)} className="p-1 rounded-md hover:bg-amber-100" aria-label="Dismiss">
+                <HiOutlineX className="w-4 h-4" />
+              </button>
+            </div>
+            <pre className="rounded-lg bg-slate-900 text-slate-100 p-3 text-xs overflow-auto">{envText}</pre>
+            <button
+              type="button"
+              onClick={async () => {
+                await navigator.clipboard.writeText(envText)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 2000)
+              }}
+              className="rounded-lg bg-amber-600 text-white font-bold px-3 py-1.5 hover:bg-amber-700"
+            >
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        )
+      })()}
       <div className="grid xl:grid-cols-[320px_1fr] gap-5">
         <div className="space-y-2">
           <SearchBox value={search} onChange={setSearch} placeholder="Search shop, ID, phone, email" />
@@ -851,12 +875,11 @@ function ClientsPage() {
       >
         <Field label="Shop name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
         <Field
-          label="Billing software folder"
-          hint="The license is written into this folder's backend .env file."
+          label="Billing software folder (optional)"
+          hint="On this computer, the license is written into this folder's backend .env. Leave empty to copy it yourself."
           value={form.envPath}
           onChange={(e) => setForm({ ...form, envPath: e.target.value })}
           placeholder="C:\shops\client-a\billing-software"
-          required
         />
         <Field label="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         <Field label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />

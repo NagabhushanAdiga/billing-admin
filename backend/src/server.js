@@ -13,6 +13,7 @@ import {
   newLicenseKey,
   publicClient,
   seedStore,
+  storageMode,
   updateStore,
 } from './store.js'
 
@@ -95,12 +96,11 @@ function policyFor(client) {
   }
 }
 
+// A hosted admin cannot reach shop folders, so keys are shown once instead of written.
+const canWriteEnv = !process.env.VERCEL && process.env.WRITE_CLIENT_ENV !== 'false'
+
 async function saveLicenseToBackend(client, licenseKey) {
-  if (!client.envPath) {
-    const err = new Error('This client has no backend folder yet')
-    err.status = 400
-    throw err
-  }
+  if (!canWriteEnv || !client.envPath) return ''
   const envFile = resolveEnvFile(client.envPath)
   await writeClientEnv(envFile, {
     CONTROL_API_URL: controlUrl(),
@@ -109,6 +109,16 @@ async function saveLicenseToBackend(client, licenseKey) {
   })
   client.envPath = envFile
   return envFile
+}
+
+function keyResult(client, licenseKey, envFile) {
+  if (envFile) return { client: publicClient(client), envFile }
+  return {
+    client: publicClient(client),
+    envFile: '',
+    licenseKey,
+    shopEnv: { CONTROL_API_URL: controlUrl(), CLIENT_ID: client.clientId, LICENSE_KEY: licenseKey },
+  }
 }
 
 function nextTicketNo(data) {
@@ -255,8 +265,6 @@ app.post('/api/clients', requireAdmin, async (req, res) => {
     }
     const licenseKey = newLicenseKey()
     const now = new Date().toISOString()
-    let envFile = ''
-    if (req.body?.envPath) envFile = resolveEnvFile(req.body.envPath)
     const client = {
       id: newId('cli'),
       clientId: requestedId,
@@ -265,7 +273,7 @@ app.post('/api/clients', requireAdmin, async (req, res) => {
       phone: String(req.body?.phone || '').trim(),
       email: String(req.body?.email || '').trim(),
       notes: String(req.body?.notes || '').trim(),
-      envPath: envFile,
+      envPath: canWriteEnv && req.body?.envPath ? resolveEnvFile(req.body.envPath) : '',
       licenseKeyHash: hashKey(licenseKey),
       licenseKeyLast4: licenseKey.slice(-4),
       status: 'active',
@@ -278,15 +286,9 @@ app.post('/api/clients', requireAdmin, async (req, res) => {
       createdAt: now,
       updatedAt: now,
     }
-    if (envFile) {
-      await writeClientEnv(envFile, {
-        CONTROL_API_URL: controlUrl(),
-        CLIENT_ID: client.clientId,
-        LICENSE_KEY: licenseKey,
-      })
-    }
+    const envFile = await saveLicenseToBackend(client, licenseKey)
     data.clients.push(client)
-    return { client: publicClient(client), envFile }
+    return keyResult(client, licenseKey, envFile)
   }).catch((err) => err)
 
   if (created instanceof Error) return fail(res, created.message, created.status || 400)
@@ -319,7 +321,7 @@ app.patch('/api/clients/:id', requireAdmin, async (req, res) => {
       client.status = req.body.status
     }
     if (req.body?.pages) client.pages = normalizePages({ ...client.pages, ...req.body.pages })
-    if (req.body?.envPath !== undefined) client.envPath = resolveEnvFile(req.body.envPath)
+    if (canWriteEnv && req.body?.envPath) client.envPath = resolveEnvFile(req.body.envPath)
     client.updatedAt = new Date().toISOString()
     return publicClient(client)
   })
@@ -337,7 +339,7 @@ app.post('/api/clients/:id/rotate-key', requireAdmin, async (req, res) => {
       client.licenseKeyHash = hashKey(licenseKey)
       client.licenseKeyLast4 = licenseKey.slice(-4)
       client.updatedAt = new Date().toISOString()
-      return { client: publicClient(client), envFile }
+      return keyResult(client, licenseKey, envFile)
     })
     if (!result) return fail(res, 'Client not found', 404)
     return ok(res, result)
@@ -602,7 +604,7 @@ app.use((err, req, res, next) => {
 
 await seedStore()
 
-if (process.env.LOCAL_BILLING_ENV) {
+if (canWriteEnv && process.env.LOCAL_BILLING_ENV) {
   const localBillingEnv = resolveEnvFile(process.env.LOCAL_BILLING_ENV)
   await updateStore(async (data) => {
     const demo = data.clients.find((client) => client.clientId === 'local-demo')
@@ -616,7 +618,11 @@ if (process.env.LOCAL_BILLING_ENV) {
   })
 }
 
-app.listen(PORT, () => {
-  console.log(`Billing admin API running on http://localhost:${PORT}`)
-  console.log(`Local demo license key: ${DEV_LICENSE_KEY}`)
-})
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`Billing admin API running on http://localhost:${PORT} (storage: ${storageMode()})`)
+    console.log(`Local demo license key: ${DEV_LICENSE_KEY}`)
+  })
+}
+
+export default app

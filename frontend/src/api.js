@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'billing_admin_token'
+const API_BASE = String(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
 export function getToken() {
   try {
@@ -19,7 +20,7 @@ export async function api(path, { method = 'GET', body, auth = true } = {}) {
     const token = getToken()
     if (token) headers.Authorization = `Bearer ${token}`
   }
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
