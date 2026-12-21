@@ -23,7 +23,7 @@ const PORT = Number(process.env.PORT) || 4100
 const JWT_SECRET = process.env.JWT_SECRET || 'billing-admin-dev-secret'
 const origins = String(process.env.CORS_ORIGIN || 'http://localhost:5174')
   .split(',')
-  .map((item) => item.trim())
+  .map((item) => item.trim().replace(/\/+$/, ''))
   .filter(Boolean)
 
 const app = express()
