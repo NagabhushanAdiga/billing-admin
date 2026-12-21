@@ -36,6 +36,21 @@ function Presence({ online }) {
   )
 }
 
+function Spinner({ className = 'w-4 h-4' }) {
+  return <span className={`inline-block shrink-0 rounded-full border-2 border-current border-t-transparent animate-spin ${className}`} aria-hidden="true" />
+}
+
+function PageLoader({ label = 'Loading…', fullScreen = false }) {
+  return (
+    <div className={`grid place-items-center ${fullScreen ? 'h-full min-h-screen' : 'py-24'}`} role="status">
+      <div className="flex flex-col items-center gap-3 text-indigo-600">
+        <Spinner className="w-10 h-10 border-[3px]" />
+        <p className="text-sm font-semibold text-slate-500">{label}</p>
+      </div>
+    </div>
+  )
+}
+
 function LoginScreen({ onSuccess }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -69,7 +84,7 @@ function LoginScreen({ onSuccess }) {
           <h1 className="text-4xl font-extrabold leading-tight">See every shop, pause an install, and answer support.</h1>
           <p className="mt-4 text-slate-300 max-w-md">Each client keeps a separate folder and database. This portal is the switch you keep.</p>
         </div>
-        <p className="text-sm text-slate-400">Local login: naga / 12345</p>
+        <p className="text-sm text-slate-400">Sign in with your admin account.</p>
       </div>
       <div className="flex items-center justify-center p-6">
         <form onSubmit={submit} className="w-full max-w-sm space-y-4">
@@ -86,7 +101,8 @@ function LoginScreen({ onSuccess }) {
             <input className="field mt-1" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
           {error && <p className="text-sm text-red-600">{error}</p>}
-          <button type="submit" disabled={loading} className="w-full rounded-lg bg-indigo-600 text-white font-bold py-2.5 hover:bg-indigo-700 disabled:opacity-60">
+          <button type="submit" disabled={loading} className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 text-white font-bold py-2.5 hover:bg-indigo-700 disabled:opacity-60">
+            {loading && <Spinner />}
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
@@ -169,7 +185,8 @@ function Slider({ open, title, subtitle, submitLabel, busy = false, error = '', 
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 bg-white font-bold py-2.5 text-slate-700 hover:bg-slate-100">
               Cancel
             </button>
-            <button type="submit" disabled={busy} className="rounded-xl bg-indigo-600 text-white font-bold py-2.5 hover:bg-indigo-700 disabled:opacity-60">
+            <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 text-white font-bold py-2.5 hover:bg-indigo-700 disabled:opacity-60">
+              {busy && <Spinner />}
               {busy ? 'Saving…' : submitLabel}
             </button>
           </div>
@@ -427,7 +444,7 @@ function Dashboard({ user, onNavigate }) {
   }, [])
 
   if (error && !data) return <p className="text-red-600">{error}</p>
-  if (!data) return <p className="text-slate-500">Loading overview…</p>
+  if (!data) return <PageLoader label="Loading overview…" />
 
   const shops = data.clientsPreview || []
   const offline = Math.max(0, data.clients - data.online - data.suspended)
@@ -574,11 +591,13 @@ function ClientsPage() {
   const [savedTo, setSavedTo] = useState(null)
   const [copied, setCopied] = useState(false)
   const [resetting, setResetting] = useState(false)
-  const [resetForm, setResetForm] = useState({ username: 'naga', password: '', confirm: '' })
+  const [resetForm, setResetForm] = useState({ username: '', password: '', confirm: '' })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState(null)
   const [search, setSearch] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     const data = await api('/api/clients')
@@ -588,7 +607,7 @@ function ClientsPage() {
   }, [])
 
   useEffect(() => {
-    load().catch((err) => setError(err.message))
+    load().catch((err) => setError(err.message)).finally(() => setLoaded(true))
     const timer = setInterval(() => load().catch(() => {}), 20000)
     return () => clearInterval(timer)
   }, [load])
@@ -598,6 +617,7 @@ function ClientsPage() {
   const createClient = async (event) => {
     event.preventDefault()
     setError('')
+    setBusy(true)
     try {
       const data = await api('/api/clients', { method: 'POST', body: form })
       setSavedTo(data)
@@ -607,6 +627,8 @@ function ClientsPage() {
       setSelectedId(data.client.id)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -638,20 +660,29 @@ function ClientsPage() {
       return
     }
     setError('')
-    await api(`/api/clients/${selected.id}/reset-password`, {
-      method: 'POST',
-      body: { username: resetForm.username, password: resetForm.password },
-    })
-    setResetting(false)
-    setResetForm({ username: resetForm.username, password: '', confirm: '' })
-    setNotice(`Password reset queued for ${resetForm.username}`)
-    await load()
+    setBusy(true)
+    try {
+      await api(`/api/clients/${selected.id}/reset-password`, {
+        method: 'POST',
+        body: { username: resetForm.username, password: resetForm.password },
+      })
+      setResetting(false)
+      setResetForm({ username: resetForm.username, password: '', confirm: '' })
+      setNotice(`Password reset queued for ${resetForm.username}`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const onlineCount = clients.filter((client) => isOnline(client.lastSeenAt)).length
   const shownClients = clients.filter((client) =>
     matchesSearch(search, client.name, client.clientId, client.storeName, client.phone, client.email, client.contactName)
   )
+
+  if (!loaded) return <PageLoader label="Loading clients…" />
 
   return (
     <div className="space-y-5">
@@ -869,6 +900,7 @@ function ClientsPage() {
         title="Add client"
         subtitle="A license key is created and saved into the shop's backend."
         submitLabel="Create client"
+        busy={busy}
         error={creating ? error : ''}
         onSubmit={createClient}
         onClose={() => setCreating(false)}
@@ -889,6 +921,7 @@ function ClientsPage() {
         title="Reset shop password"
         subtitle={selected?.name || 'Client'}
         submitLabel="Reset password"
+        busy={busy}
         error={resetting ? error : ''}
         onSubmit={resetPassword}
         onClose={() => setResetting(false)}
@@ -946,6 +979,7 @@ function TicketsPage() {
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const [confirm, setConfirm] = useState(null)
+  const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
     const data = await api('/api/tickets')
@@ -953,7 +987,7 @@ function TicketsPage() {
   }, [])
 
   useEffect(() => {
-    load().catch((err) => setError(err.message))
+    load().catch((err) => setError(err.message)).finally(() => setLoaded(true))
     const timer = setInterval(() => load().catch(() => {}), 8000)
     return () => clearInterval(timer)
   }, [load])
@@ -1023,6 +1057,8 @@ function TicketsPage() {
       setSending(false)
     }
   }
+
+  if (!loaded) return <PageLoader label="Loading tickets…" />
 
   return (
     <div className="space-y-5 max-w-4xl">
@@ -1178,7 +1214,8 @@ function TicketsPage() {
                 />
                 {error && <p className="text-sm text-red-600">{error}</p>}
                 <div className="flex justify-end">
-                  <button type="submit" disabled={sending || !reply.trim()} className="rounded-lg bg-indigo-600 text-white font-bold px-5 py-2.5 hover:bg-indigo-700 disabled:opacity-50">
+                  <button type="submit" disabled={sending || !reply.trim()} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 text-white font-bold px-5 py-2.5 hover:bg-indigo-700 disabled:opacity-50">
+                    {sending && <Spinner />}
                     {sending ? 'Sending…' : 'Send reply'}
                   </button>
                 </div>
@@ -1216,6 +1253,7 @@ function AdminsPage({ currentUser }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState(null)
+  const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
     const data = await api('/api/admins')
@@ -1223,7 +1261,7 @@ function AdminsPage({ currentUser }) {
   }, [])
 
   useEffect(() => {
-    load().catch((err) => setError(err.message))
+    load().catch((err) => setError(err.message)).finally(() => setLoaded(true))
   }, [load])
 
   const addAdmin = async (event) => {
@@ -1273,6 +1311,8 @@ function AdminsPage({ currentUser }) {
   }
 
   const sliderOpen = adding || Boolean(passwordFor)
+
+  if (!loaded) return <PageLoader label="Loading admins…" />
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -1405,7 +1445,7 @@ export default function App() {
       .finally(() => setReady(true))
   }, [])
 
-  if (!ready) return <div className="h-full grid place-items-center text-slate-500">Loading…</div>
+  if (!ready) return <PageLoader fullScreen />
   if (!user) return <LoginScreen onSuccess={setUser} />
 
   return (

@@ -4,16 +4,14 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import dotenv from 'dotenv'
 import { CONTROL_PAGES, defaultPages, normalizePages } from './pages.js'
-import { readEnvValue, resolveEnvFile, writeClientEnv } from './envFile.js'
+import { resolveEnvFile, writeClientEnv } from './envFile.js'
 import {
-  DEV_LICENSE_KEY,
+  ensureFirstAdmin,
   getStore,
   hashKey,
   newId,
   newLicenseKey,
   publicClient,
-  seedStore,
-  storageMode,
   updateStore,
 } from './store.js'
 
@@ -31,7 +29,7 @@ app.use(cors({ origin: origins.includes('*') ? true : origins, credentials: true
 app.use(express.json({ limit: '2mb' }))
 
 app.get(['/', '/api'], (req, res) => {
-  res.json({ ok: true, service: 'billing-admin', storage: storageMode() })
+  res.json({ ok: true, service: 'billing-admin' })
 })
 
 app.use(async (req, res, next) => {
@@ -624,30 +622,10 @@ app.use((err, req, res, next) => {
   return fail(res, err.message || 'Server error', err.status || 500)
 })
 
-async function startup() {
-  if (process.env.VERCEL && storageMode() !== 'mongodb') {
-    throw new Error('MONGODB_URI is not set. Add it in Vercel → Settings → Environment Variables and redeploy.')
-  }
-  await seedStore()
-  if (canWriteEnv && process.env.LOCAL_BILLING_ENV) {
-    const localBillingEnv = resolveEnvFile(process.env.LOCAL_BILLING_ENV)
-    await updateStore(async (data) => {
-      const demo = data.clients.find((client) => client.clientId === 'local-demo')
-      if (!demo) return
-      demo.envPath = localBillingEnv
-      const key = await readEnvValue(localBillingEnv, 'LICENSE_KEY')
-      if (key) {
-        demo.licenseKeyHash = hashKey(key)
-        demo.licenseKeyLast4 = key.slice(-4)
-      }
-    })
-  }
-}
-
 let ready = null
 function whenReady() {
   if (!ready) {
-    ready = startup().catch((err) => {
+    ready = ensureFirstAdmin().catch((err) => {
       ready = null
       throw err
     })
@@ -658,8 +636,7 @@ function whenReady() {
 if (!process.env.VERCEL) {
   await whenReady()
   app.listen(PORT, () => {
-    console.log(`Billing admin API running on http://localhost:${PORT} (storage: ${storageMode()})`)
-    console.log(`Local demo license key: ${DEV_LICENSE_KEY}`)
+    console.log(`Billing admin API running on http://localhost:${PORT} (MongoDB: ${process.env.MONGODB_DB || 'billing-admin'})`)
   })
 }
 

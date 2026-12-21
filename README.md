@@ -4,7 +4,7 @@ Control portal for client copies of the billing app. Each shop keeps its own fol
 
 From here you can see which shops are online, pause a shop or turn individual pages off, issue license keys, reset a shop user's password, manage admins, and answer support tickets with live notifications.
 
-Data is stored in `backend/data/store.json` for now (created on first start).
+All data is stored in MongoDB (`MONGODB_URI` in `backend/.env` is required).
 
 ## Run
 
@@ -23,7 +23,7 @@ npm run dev
 
 Admin UI: http://localhost:5174 (API on port 4100)
 
-First login comes from `ADMIN_USERNAME` / `ADMIN_PASSWORD` in `backend/.env`. Add more admins from the **Admins** page.
+On an empty database, the first admin is created from `ADMIN_USERNAME` / `ADMIN_PASSWORD` in `backend/.env`. Add more admins from the **Admins** page.
 
 ## Add a shop
 
