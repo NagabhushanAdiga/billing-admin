@@ -1,0 +1,153 @@
+BILLING SOFTWARE - CLIENT ONBOARDING GUIDE
+==========================================
+
+Every client gets everything new: their own GitHub repo, their own Vercel
+deployment, and their own MongoDB database. You control all of them from
+one place: billing-admin.
+
+  Billing admin (your control panel) : your billing-admin frontend on Vercel
+  Admin API                          : https://billing-admin-three.vercel.app
+  Master billing software repo       : https://github.com/NagabhushanAdiga/mithras-billing
+
+
+------------------------------------------------------------------
+ONE-TIME SETUP (do this once)
+------------------------------------------------------------------
+
+1. Change your billing-admin login password.
+   The default is naga / 12345. Change it from the Admins page.
+
+2. Make the master repo a template:
+   GitHub -> mithras-billing -> Settings -> General -> tick
+   "Template repository". This lets you copy it for each client in
+   one click.
+
+3. Keep billing-admin's database separate from every shop's database.
+
+
+------------------------------------------------------------------
+FOR EACH NEW CLIENT
+------------------------------------------------------------------
+
+STEP 1 - Create their repo
+  GitHub -> mithras-billing -> "Use this template" -> "Create a new
+  repository".
+    Name       : the client's name, for example ravi-stores-billing
+    Visibility : Private
+
+
+STEP 2 - Create their database
+  In MongoDB Atlas, use the same cluster but give each client their own
+  database name at the end of the connection string, for example:
+
+    mongodb+srv://USER:PASSWORD@billing-admin.yowks1j.mongodb.net/ravi-stores?retryWrites=true&w=majority
+
+  The database starts empty. Never share one database between two
+  shops - they would see each other's bills and products.
+
+
+STEP 3 - Add them in billing-admin
+  Clients -> Add client -> enter shop name and phone.
+  It shows 3 lines. Copy them immediately - the key is shown only once:
+
+    CONTROL_API_URL=https://billing-admin-three.vercel.app/api
+    CLIENT_ID=<their client id>
+    LICENSE_KEY=<their license key>
+
+
+STEP 4 - Create their Vercel deployment
+  Vercel -> Add New -> Project -> import the client's repo from step 1.
+  Leave Root Directory as the repo root (the repo's vercel.json handles
+  the build).
+
+  Environment Variables (tick "Production") - add all 8:
+
+    MONGODB_URI=<their database from step 2>
+    JWT_SECRET=<a new long random value - different for every client>
+    CONTROL_API_URL=https://billing-admin-three.vercel.app/api
+    CLIENT_ID=<from step 3>
+    LICENSE_KEY=<from step 3>
+    INITIAL_ADMIN_USERNAME=<the shop owner's login name>
+    INITIAL_ADMIN_PASSWORD=<their first password, at least 4 characters>
+    INITIAL_ADMIN_NAME=<the shop owner's name>
+
+  Click Deploy. Optional: add their own domain in Settings -> Domains.
+
+  The first login is created automatically from the INITIAL_ADMIN_*
+  values the first time the site connects to the empty database.
+  No sample products or bills are added - the shop starts clean.
+  (Once any user exists, these values are ignored.)
+
+  Important: after adding or changing any variable later, go to
+  Deployments -> ... -> Redeploy. Changes only apply after a redeploy.
+
+
+STEP 5 - Check it works
+  Open  https://<their-site>/api/license/policy
+  It should show "enforced":true and their client id.
+  Then log in on their site with the INITIAL_ADMIN username/password.
+
+
+STEP 6 - Hand it over
+  Give the client their site URL and login.
+  Ask them to:
+    - change their password
+    - set store name, address and GST in Settings
+    - add their products
+  Within about a minute they show as "online" in billing-admin -> Clients.
+
+
+------------------------------------------------------------------
+UPDATING CLIENTS LATER
+------------------------------------------------------------------
+
+  Each client has their own repo, so a change to mithras-billing does NOT
+  reach them automatically. To update a client, copy the change into
+  their repo (or push the same commit to it). Their Vercel deployment
+  then redeploys on its own.
+
+  Upside: you choose who gets updates and when, and a bad change only
+  affects the clients you push it to.
+
+
+------------------------------------------------------------------
+WHAT YOU CAN DO FROM BILLING-ADMIN
+------------------------------------------------------------------
+
+  - Disable a client (for example for non-payment).
+    Their app shows a "paused" screen within about 15 seconds.
+  - Turn individual pages on/off per client (for example billing only,
+    no reports).
+  - Reset a shop user's password.
+  - Read and reply to their support tickets.
+  - Issue a new license key if one leaks (Clients -> New key), then
+    update LICENSE_KEY in their Vercel project and redeploy.
+
+
+------------------------------------------------------------------
+THINGS TO KNOW BEFORE SELLING
+------------------------------------------------------------------
+
+  - WhatsApp bill sending does NOT work on Vercel.
+    It only works when the shop's backend runs on a PC at the shop.
+
+  - If billing-admin is down, shops keep working.
+    They are never stopped by an outage, but it also means a disabled
+    shop is not locked while the admin is unreachable.
+
+  - Keep each license key private.
+    Anyone with a client's key could report in as that shop.
+
+
+------------------------------------------------------------------
+QUICK CHECKLIST PER CLIENT
+------------------------------------------------------------------
+
+  [ ] New private repo created from the mithras-billing template
+  [ ] New empty MongoDB database
+  [ ] Client added in billing-admin, 3 lines copied
+  [ ] New Vercel project with all 8 variables (Production), deployed
+  [ ] /api/license/policy shows "enforced":true
+  [ ] Logged in with the INITIAL_ADMIN login
+  [ ] Client changed password and filled in store Settings
+  [ ] Shows "online" in billing-admin
