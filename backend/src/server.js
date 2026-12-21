@@ -531,6 +531,18 @@ app.patch('/api/ingest/tickets/:id', requireLicense, async (req, res) => {
   return ok(res, { ticket: updated })
 })
 
+app.delete('/api/ingest/tickets/:id', requireLicense, async (req, res) => {
+  const removed = await updateStore((data) => {
+    const before = data.tickets.length
+    data.tickets = data.tickets.filter(
+      (ticket) => !(ticket.id === req.params.id && ticket.clientId === req.client.clientId)
+    )
+    return data.tickets.length < before
+  })
+  if (!removed) return fail(res, 'Ticket not found', 404)
+  return ok(res, { deleted: true })
+})
+
 app.delete('/api/ingest/tickets', requireLicense, async (req, res) => {
   await updateStore((data) => {
     data.tickets = data.tickets.filter((ticket) => ticket.clientId !== req.client.clientId)
