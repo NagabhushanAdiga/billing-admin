@@ -1,3 +1,3 @@
-import app from '../src/server.js'
+import handler from '../src/server.js'
 
-export default app
+export default handler

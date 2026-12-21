@@ -610,6 +610,14 @@ app.post('/api/ingest/errors', requireLicense, async (req, res) => {
   return ok(res, { ticket }, 201)
 })
 
+app.use((req, res) => {
+  res.status(404).json({
+    ok: false,
+    error: `No route for ${req.method} ${req.originalUrl || '(empty path)'}`,
+    matchedPath: req.headers['x-matched-path'] || null,
+  })
+})
+
 app.use((err, req, res, next) => {
   console.error(err)
   if (res.headersSent) return next(err)
@@ -655,4 +663,8 @@ if (!process.env.VERCEL) {
   })
 }
 
-export default app
+// Express rejects an empty request path before any middleware runs.
+export default function handler(req, res) {
+  if (!req.url || !req.url.startsWith('/')) req.url = `/${req.url || ''}`
+  return app(req, res)
+}
