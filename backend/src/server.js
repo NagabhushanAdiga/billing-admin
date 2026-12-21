@@ -27,7 +27,7 @@ const origins = String(process.env.CORS_ORIGIN || 'http://localhost:5174')
   .filter(Boolean)
 
 const app = express()
-app.use(cors({ origin: origins, credentials: true }))
+app.use(cors({ origin: origins.includes('*') ? true : origins, credentials: true }))
 app.use(express.json({ limit: '2mb' }))
 
 app.get(['/', '/api'], (req, res) => {
