@@ -19,13 +19,9 @@ dotenv.config()
 
 const PORT = Number(process.env.PORT) || 4100
 const JWT_SECRET = process.env.JWT_SECRET || 'billing-admin-dev-secret'
-const origins = String(process.env.CORS_ORIGIN || 'http://localhost:5174')
-  .split(',')
-  .map((item) => item.trim().replace(/\/+$/, ''))
-  .filter(Boolean)
-
 const app = express()
-app.use(cors({ origin: origins.includes('*') ? true : origins, credentials: true }))
+// Any origin is allowed: auth uses a bearer token header, never cookies.
+app.use(cors())
 app.use(express.json({ limit: '2mb' }))
 
 app.get(['/', '/api'], (req, res) => {
